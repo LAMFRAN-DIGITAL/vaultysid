@@ -3,6 +3,7 @@ package serviceid
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -316,5 +317,47 @@ func TestContactID(t *testing.T) {
 	}
 	if a.DID() == b.DID() {
 		t.Error("contact and app identities coincide")
+	}
+}
+
+// RFC §8.1: an app: or contact: id is canonical but has no web origin; no anchor for it.
+func TestAnchorRefusesAppAndContact(t *testing.T) {
+	sum := sha256.Sum256([]byte("vaultysid/test/anchors/service"))
+	web := "https://service-a.test"
+	service, err := Derive(sum[:], web, Options{Role: "organization"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// control: a hand-made anchor is accepted for a web origin
+	forge := func(serviceID string) []byte {
+		public, err := publicV1(service)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := public.ToBytes()
+		sig, err := service.Sign(AnchorSignedData(serviceID, id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []byte
+		out = append(out, anchorHeader...)
+		out = append(out, lp(serviceID)...)
+		out = append(out, lpBytes(id)...)
+		out = binary.BigEndian.AppendUint16(out, uint16(len(sig)))
+		return append(out, sig...)
+	}
+	if VerifyAnchor(forge(web), web) == nil {
+		t.Fatal("hand-made anchor refused for a web origin")
+	}
+	for _, id := range []string{"app:test.service.c", "contact:" + strings.Repeat("ab", 32)} {
+		if !IsCanonicalServiceID(id, false) || IsAnchorServiceID(id) {
+			t.Errorf("%s: canonical but not an anchor id expected", id)
+		}
+		if a, err := CreateAnchor(service, id); err == nil || a != nil {
+			t.Errorf("CreateAnchor accepted %s", id)
+		}
+		if VerifyAnchor(forge(id), id) != nil {
+			t.Errorf("VerifyAnchor accepted %s", id)
+		}
 	}
 }

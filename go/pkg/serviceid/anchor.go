@@ -52,6 +52,13 @@ func AnchorSignedData(serviceID string, id []byte) []byte {
 	return b
 }
 
+// IsAnchorServiceID reports whether serviceID is a canonical web origin: an app: or
+// contact: id is canonical but has no origin to publish an anchor under (RFC §8.1).
+func IsAnchorServiceID(serviceID string) bool {
+	return IsCanonicalServiceID(serviceID, false) &&
+		!strings.HasPrefix(serviceID, "app:") && !strings.HasPrefix(serviceID, ContactPrefix)
+}
+
 // AnchorURL returns where the anchor of a web origin is served.
 func AnchorURL(serviceID string) (string, error) {
 	canonical, err := CanonicalServiceID(serviceID, false)
@@ -69,7 +76,7 @@ func AnchorURL(serviceID string) (string, error) {
 
 // CreateAnchor returns the anchor of identity for the canonical serviceID.
 func CreateAnchor(identity *vaultysid.VaultysID, serviceID string) ([]byte, error) {
-	if !IsCanonicalServiceID(serviceID, false) {
+	if !IsAnchorServiceID(serviceID) {
 		return nil, ErrInvalidServiceID
 	}
 	public, err := publicV1(identity)
@@ -128,7 +135,7 @@ func VerifyAnchor(anchor []byte, serviceID string) (identity *vaultysid.VaultysI
 	if sigLen == 0 || sigStart+sigLen != len(anchor) {
 		return nil
 	}
-	if !utf8.Valid(origin) || string(origin) != serviceID || !IsCanonicalServiceID(serviceID, false) {
+	if !utf8.Valid(origin) || string(origin) != serviceID || !IsAnchorServiceID(serviceID) {
 		return nil
 	}
 	parsed, err := vaultysid.FromID(id, nil)

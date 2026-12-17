@@ -115,7 +115,7 @@ sig    = Sign_identity(lp("vaultysid/service-anchor/v1") || 0x01 || 0x01 || lp(s
 ```
 
 - The first two bytes are the version (`0x01`) and the algorithm (`0x01` = a VaultysID identity and a VaultysID signature by it).
-- `serviceId` is canonical (§3) and is a web origin: an `app:` or `contact:` id has no origin to publish under.
+- `serviceId` is canonical (§3) and is a web origin: an `app:` or `contact:` id has no origin to publish under. Creating an anchor for such an id is an error, and verifying one yields no identity (`null` / `nil` / `None`), in the three implementations.
 - `id` is the identity's serialized public id in version 1, so that one key has one encoding. At most 8 192 bytes.
 - `lp` lengths are 4 bytes; the signature length is 2 bytes. Sizes: 175 bytes with an Ed25519 identity, about 7.4 kB with a hybrid one.
 
@@ -128,7 +128,7 @@ The anchor is served as `application/octet-stream` at `<serviceId>/.well-known/v
 A client fetching the anchor of origin `S` MUST check, and refuse on any failure:
 
 1. the header, every length, and that the signature ends the anchor exactly (no trailing bytes);
-2. that `serviceId` in the anchor **equals** `S` and is canonical: an anchor copied from another origin is refused;
+2. that `serviceId` in the anchor **equals** `S`, is canonical and is a web origin (`http(s)://…`; an `app:` or `contact:` id is refused, §8.1): an anchor copied from another origin is refused;
 3. that `id` parses and is exactly its own version-1 serialization;
 4. the signature of that identity over the signed bytes.
 

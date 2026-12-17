@@ -48,6 +48,11 @@ export function serviceAnchorSignedData(serviceId: string, id: Uint8Array): Uint
   return concat(lp(utf8(SERVICE_ANCHOR_LABEL)), HEADER, lp(utf8(serviceId)), lp(id));
 }
 
+/** True for a canonical web origin: an `app:` or `contact:` id is canonical but has no origin to publish an anchor under (RFC §8.1). */
+export function isAnchorServiceId(serviceId: string): boolean {
+  return isCanonicalServiceId(serviceId) && !serviceId.startsWith("app:") && !serviceId.startsWith(CONTACT_PREFIX);
+}
+
 /** URL where the anchor of a web origin is served. Throws for an `app:` or `contact:` id, which has no origin. */
 export function serviceAnchorUrl(serviceId: string): string {
   const canonical = canonicalServiceId(serviceId);
@@ -58,7 +63,7 @@ export function serviceAnchorUrl(serviceId: string): string {
 
 /** Anchor of `identity` for the canonical `serviceId`. The identity must be able to sign. */
 export async function createServiceAnchor(identity: VaultysId, serviceId: string): Promise<Uint8Array> {
-  if (!isCanonicalServiceId(serviceId)) throw new Error("invalid service id");
+  if (!isAnchorServiceId(serviceId)) throw new Error("invalid service id: an anchor needs a canonical web origin (app: and contact: ids have none)");
   const id = Uint8Array.from(publicCopy(identity).id);
   const signature = await identity.sign(Buffer.from(serviceAnchorSignedData(serviceId, id)));
   if (!signature || signature.length === 0 || signature.length > 0xffff) throw new Error("the identity cannot sign the anchor");
@@ -90,7 +95,7 @@ export function verifyServiceAnchor(anchor: Uint8Array, serviceId: string): Vaul
     if (sigLength === 0 || sigStart + sigLength !== anchor.length) return null;
     const claimed = new TextDecoder("utf-8", { fatal: true }).decode(origin.value);
     // made for THIS origin, not copied from another one
-    if (claimed !== serviceId || !isCanonicalServiceId(claimed)) return null;
+    if (claimed !== serviceId || !isAnchorServiceId(claimed)) return null;
     const identity = publicCopy(VaultysId.fromId(Buffer.from(id.value)));
     if (!equalBytes(Uint8Array.from(identity.id), id.value)) return null;
     const signature = Buffer.from(anchor.subarray(sigStart));

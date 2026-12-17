@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { Buffer } from "buffer/";
 import { IdManager, MemoryChannel, MemoryStorage, VaultysId } from "..";
 import "./shims";
-import { checkAnchorPin, createServiceAnchor, serviceAnchorUrl, verifyServiceAnchor } from "../src/serviceAnchor";
+import { checkAnchorPin, createServiceAnchor, serviceAnchorSignedData, serviceAnchorUrl, verifyServiceAnchor } from "../src/serviceAnchor";
 import { deriveServiceIdentity } from "../src/serviceIdentity";
 import { acceptOverXWing, connectOverXWing, isChannelError } from "../src/xwingChannel";
 import { buildVectors, VECTORS_PATH } from "./interops/generate-service-anchor-vectors";
@@ -27,6 +27,31 @@ describe("Service anchors", () => {
 
   it("refuses a non-canonical service id when creating", async () => {
     await assert.rejects(createServiceAnchor(await VaultysId.generateOrganization(), "https://Service-A.test/"), /invalid service id/);
+  });
+
+  it("refuses app: and contact: ids when creating and verifying (RFC 8.1)", async () => {
+    const service = await VaultysId.generateOrganization();
+    const lp = (b: Uint8Array) => {
+      const out = new Uint8Array(4 + b.length);
+      new DataView(out.buffer).setUint32(0, b.length, false);
+      out.set(b, 4);
+      return out;
+    };
+    // an anchor assembled by hand, correctly signed, for any id
+    const forge = async (serviceId: string) => {
+      const copy = VaultysId.fromId(Buffer.from(Uint8Array.from(service.id)));
+      copy.toVersion(1);
+      const id = Uint8Array.from(copy.id);
+      const sig = Uint8Array.from((await service.sign(Buffer.from(serviceAnchorSignedData(serviceId, id))))!);
+      const len = new Uint8Array(2);
+      new DataView(len.buffer).setUint16(0, sig.length, false);
+      return Uint8Array.from([0x01, 0x01, ...lp(new TextEncoder().encode(serviceId)), ...lp(id), ...len, ...sig]);
+    };
+    assert.ok(verifyServiceAnchor(await forge(SERVICE), SERVICE), "control: hand-made anchor for a web origin");
+    for (const id of ["app:test.service.c", `contact:${"ab".repeat(32)}`]) {
+      await assert.rejects(createServiceAnchor(service, id), /invalid service id/);
+      assert.strictEqual(verifyServiceAnchor(await forge(id), id), null);
+    }
   });
 
   it("gives the anchor URL of an origin, none for app: ids", () => {
