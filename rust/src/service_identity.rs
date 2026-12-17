@@ -420,6 +420,14 @@ pub fn service_anchor_signed_data(service_id: &str, id: &[u8]) -> Vec<u8> {
     out
 }
 
+/// True for a canonical web origin: an `app:` or `contact:` id is canonical but has
+/// no origin to publish an anchor under (RFC §8.1).
+pub fn is_anchor_service_id(service_id: &str) -> bool {
+    is_canonical_service_id(service_id, false)
+        && !service_id.starts_with("app:")
+        && !service_id.starts_with(CONTACT_PREFIX)
+}
+
 /// URL where the anchor of a web origin is served.
 pub fn service_anchor_url(service_id: &str) -> Result<String> {
     let canonical = canonical_service_id(service_id, false)?;
@@ -439,7 +447,7 @@ pub fn service_anchor_url(service_id: &str) -> Result<String> {
 /// Anchor of `identity` for the canonical `service_id`. The signature is a
 /// VAULTYS_RAW signature, as `VaultysId.sign` in TypeScript and Go.
 pub fn create_service_anchor(identity: &VaultysId, service_id: &str) -> Result<Vec<u8>> {
-    if !is_canonical_service_id(service_id, false) {
+    if !is_anchor_service_id(service_id) {
         return Err(invalid());
     }
     let id = identity.id();
@@ -481,7 +489,7 @@ pub fn verify_service_anchor(anchor: &[u8], service_id: &str) -> Option<VaultysI
         return None;
     }
     if std::str::from_utf8(origin).ok()? != service_id
-        || !is_canonical_service_id(service_id, false)
+        || !is_anchor_service_id(service_id)
     {
         return None;
     }
@@ -494,4 +502,49 @@ pub fn verify_service_anchor(anchor: &[u8], service_id: &str) -> Option<VaultysI
     identity
         .verify(&digest, &anchor[sig_start..])
         .then_some(identity)
+}
+
+#[cfg(test)]
+mod anchor_origin_tests {
+    use super::*;
+
+    /// An anchor assembled by hand for any id, correctly signed (bypasses `create_service_anchor`).
+    fn forged(identity: &VaultysId, service_id: &str) -> Vec<u8> {
+        let id = identity.id();
+        let sig = identity
+            .sign(&raw_digest(&service_anchor_signed_data(service_id, &id)))
+            .unwrap();
+        let mut out = ANCHOR_HEADER.to_vec();
+        out.extend(lp(service_id.as_bytes()));
+        out.extend(lp(&id));
+        out.extend_from_slice(&(sig.len() as u16).to_be_bytes());
+        out.extend_from_slice(&sig);
+        out
+    }
+
+    #[tokio::test]
+    async fn anchor_refuses_app_and_contact_ids() {
+        let master = [7u8; 32];
+        let contact = format!("contact:{}", "ab".repeat(32));
+        let web = "https://service-a.test";
+        let identity = derive_service_identity(
+            &master,
+            web,
+            ServiceAlgorithm::Ed25519,
+            ServiceRole::Organization,
+        )
+        .await
+        .unwrap();
+        // control: the same hand-made construction is accepted for a web origin
+        assert!(verify_service_anchor(&forged(&identity, web), web).is_some());
+        for id in ["app:test.service.c", contact.as_str()] {
+            assert!(is_canonical_service_id(id, false), "{id} is canonical");
+            assert!(!is_anchor_service_id(id));
+            assert!(create_service_anchor(&identity, id).is_err(), "{id}");
+            assert!(
+                verify_service_anchor(&forged(&identity, id), id).is_none(),
+                "{id}"
+            );
+        }
+    }
 }
