@@ -5,4 +5,4 @@ allowBuilds:
 # Versions corrigées imposées ; à retirer quand mocha les demandera lui-même.
 overrides:
   glob: 14.0.6
-  minimatch: 11.0.9
+  minimatch: 11.0.25
